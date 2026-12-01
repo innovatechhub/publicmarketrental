@@ -779,7 +779,7 @@ export function VendorStallPage() {
 }
 
 export function VendorBillingPage() {
-  const { billings, paymentMethods, recordPayment } = useVendorWorkspace();
+  const { billings, paymentMethods, gcashPayment, recordPayment } = useVendorWorkspace();
   const [selectedBillingId, setSelectedBillingId] = useState<string | null>(null);
   const [showPayModal, setShowPayModal] = useState(false);
   const [paymentProof, setPaymentProof] = useState<File | null>(null);
@@ -931,6 +931,21 @@ export function VendorBillingPage() {
               </Select>
               <FieldError message={form.formState.errors.method?.message} />
             </FieldGroup>
+            {form.watch("method") === "GCash" ? (
+              <div className="flex flex-col items-center gap-2 rounded-2xl border border-border bg-white p-4 text-center">
+                {gcashPayment.qrImage ? (
+                  <>
+                    <p className="text-sm font-medium text-foreground">Scan with GCash and send your payment.</p>
+                    <img alt="GCash QR code of the market office" className="h-auto w-56 max-w-full" src={gcashPayment.qrImage} />
+                    {gcashPayment.accountName ? <p className="text-sm font-semibold text-foreground">{gcashPayment.accountName}</p> : null}
+                    {gcashPayment.accountNumber ? <p className="text-sm text-muted-foreground">{gcashPayment.accountNumber}</p> : null}
+                    <p className="text-sm text-muted-foreground">Then type the reference number below, attach the screenshot, and press Record payment.</p>
+                  </>
+                ) : (
+                  <p className="text-sm text-muted-foreground">The GCash QR code is not set up yet. Please ask the market office where to send your payment.</p>
+                )}
+              </div>
+            ) : null}
             <FieldGroup label="Reference number">
               <Input placeholder={form.watch("method") === "GCash" ? "Required GCash reference" : "Optional reference or OR number"} {...form.register("reference")} />
               <FieldError message={form.formState.errors.reference?.message} />

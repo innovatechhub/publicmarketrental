@@ -16,6 +16,7 @@ import {
   Tooltip,
 } from "chart.js";
 import { Bar, Doughnut, Line } from "react-chartjs-2";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Activity,
   BellRing,
@@ -83,6 +84,7 @@ import {
   deleteViolation,
 } from "@/integrations/supabase/admin-service";
 import { isSupabaseConfigured } from "@/integrations/supabase/client";
+import { toGcashPayment } from "@/lib/utils";
 import { DataTable } from "@/components/shared/data-table";
 import { PageHeader } from "@/components/shared/page-header";
 import { Pagination, usePagination } from "@/components/shared/pagination";
@@ -404,7 +406,8 @@ export function AdminVendorsPage() {
 export function AdminApplicationsPage() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
-  const { data, isPending, error } = useQuery({ queryKey: queryKeys.applications, queryFn: fetchApplications, enabled: isSupabaseConfigured });
+  const { data, isPending, isFetching, error } = useQuery({ queryKey: queryKeys.applications, queryFn: fetchApplications, enabled: isSupabaseConfigured });
+  const [searchParams, setSearchParams] = useSearchParams();
   const { data: vendorOptions = [] } = useQuery({ queryKey: queryKeys.vendorOptions, queryFn: fetchVendorOptions, enabled: isSupabaseConfigured });
   const { data: stallOptions = [] } = useQuery({ queryKey: queryKeys.stallOptions, queryFn: () => fetchStallOptions(), enabled: isSupabaseConfigured });
   const [modal, setModal] = useState<"review" | "details" | "walk-in" | null>(null);
@@ -440,6 +443,22 @@ export function AdminApplicationsPage() {
     setReviewId(id);
     setModal("details");
   };
+
+  // Opened from a vendor name on the notifications page
+  useEffect(() => {
+    const vendorProfileId = searchParams.get("vendor");
+    if (!vendorProfileId || !data || isFetching) return;
+    // Rows are newest first, so older notifications without an application id open the latest one
+    const target = data.rows.find((r) => r.id === searchParams.get("application"))
+      ?? data.rows.find((r) => r.vendorProfileId === vendorProfileId);
+    if (target) {
+      setReviewId(target.id);
+      setModal("details");
+    } else {
+      toast.info("This vendor has no application on file.", { id: "no-application" });
+    }
+    setSearchParams({}, { replace: true });
+  }, [data, isFetching, searchParams, setSearchParams]);
 
   const review = useMutation({
     mutationFn: async (status: "under_review" | "approved" | "needs_resubmission" | "rejected") =>
@@ -512,7 +531,7 @@ export function AdminApplicationsPage() {
         {pendingPaged.rows.map((item) => (
           <div key={item.id} style={{ borderTop: "1px solid #f3f4f6", padding: "10px 0", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <div>
-              <p style={{ margin: 0, fontWeight: 600, fontSize: "14px" }}>{item.vendorName}</p>
+              <button className="text-left text-sm font-semibold hover:underline" onClick={() => openDetails(item.id)} type="button">{item.vendorName}</button>
               <p style={{ margin: 0, fontSize: "12px", color: "#6b7280" }}>{item.businessType} · {item.updatedAt}</p>
             </div>
             <button onClick={() => openReview(item.id)} style={{ background: "#1e3a8a", color: "#fff", border: "none", borderRadius: "6px", padding: "6px 14px", fontSize: "12px", fontWeight: 600, cursor: "pointer" }} type="button">Review</button>
@@ -538,7 +557,9 @@ export function AdminApplicationsPage() {
             ) : paged.rows.map((item) => (
               <MockupTr key={item.id}>
                 <MockupTd style={{ color: "#6b7280", fontSize: "13px" }}>{item.updatedAt}</MockupTd>
-                <MockupTd style={{ fontWeight: 600 }}>{item.vendorName}</MockupTd>
+                <MockupTd>
+                  <button className="text-left font-semibold text-[#1e3a8a] hover:underline" onClick={() => openDetails(item.id)} type="button">{item.vendorName}</button>
+                </MockupTd>
                 <MockupTd>{item.businessType}</MockupTd>
                 <MockupTd style={{ color: "#6b7280", fontSize: "13px" }}>—</MockupTd>
                 <MockupTd>{item.preferredStallLabel}</MockupTd>
@@ -609,17 +630,7 @@ export function AdminApplicationsPage() {
                     <p className="mt-3 text-sm text-muted-foreground">
                       {document.remarks || "No remarks provided."}
                     </p>
-                    {document.fileUrl ? (
-                      <div className="mt-3">
-                        <Button
-                          onClick={() => window.open(document.fileUrl, "_blank", "noopener,noreferrer")}
-                          size="sm"
-                          variant="outline"
-                        >
-                          View file
-                        </Button>
-                      </div>
-                    ) : null}
+                    <DocumentPreview title={document.document} url={document.fileUrl} />
                   </div>
                 ))}
               </div>
@@ -670,16 +681,8 @@ export function AdminApplicationsPage() {
                     <p className="mt-3 text-sm text-muted-foreground">
                       {document.remarks || "No remarks provided."}
                     </p>
+                    <DocumentPreview title={document.document} url={document.fileUrl} />
                     <div className="mt-3 flex flex-wrap gap-2">
-                      {document.fileUrl ? (
-                        <Button
-                          onClick={() => window.open(document.fileUrl, "_blank", "noopener,noreferrer")}
-                          size="sm"
-                          variant="outline"
-                        >
-                          View file
-                        </Button>
-                      ) : null}
                       <Button
                         disabled={verifyDocument.isPending}
                         onClick={() =>
@@ -1492,6 +1495,16 @@ export function AdminNotificationsPage() {
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState({ userId: "", title: "", message: "", type: "info", link: "" });
   const paged = usePagination(data ?? []);
+  const navigate = useNavigate();
+  // The applications page is closed to finance users
+  const canOpenApplications = user?.role === "super_admin" || user?.role === "admin";
+
+  const openApplication = (userId: string, link: string) => {
+    const params = new URLSearchParams({ vendor: userId });
+    const applicationId = new URLSearchParams(link.split("?")[1]).get("application");
+    if (applicationId) params.set("application", applicationId);
+    navigate(`/admin/applications?${params}`);
+  };
 
   const save = useMutation({
     mutationFn: async () => createAdminNotification(user!.id, form),
@@ -1514,10 +1527,17 @@ export function AdminNotificationsPage() {
       />
       {isPending ? <LoadingCard message="Loading notifications..." /> : null}
       {error ? <ErrorCard message={getErrorMessage(error)} /> : null}
-      <Tbl head={["Recipient", "Title", "Message", "Status", "Actions"]}>
+      <Tbl head={["Date & Time", "Recipient", "Title", "Message", "Status", "Actions"]}>
         {paged.rows.map((item) => (
           <Tr key={item.id}>
-            <Td><span className="font-medium text-foreground">{item.recipient}</span></Td>
+            <Td className="text-muted-foreground"><time dateTime={item.createdAtIso}>{item.createdAt}</time></Td>
+            <Td>
+              {canOpenApplications && /^\/vendor\/(applications|documents)/.test(item.link) ? (
+                <button className="text-left font-medium text-[#1e3a8a] hover:underline" onClick={() => openApplication(item.userId, item.link)} title="Open application" type="button">{item.recipient}</button>
+              ) : (
+                <span className="font-medium text-foreground">{item.recipient}</span>
+              )}
+            </Td>
             <Td>{item.title}</Td>
             <Td className="max-w-[260px] truncate text-muted-foreground">{item.message}</Td>
             <Td>{!item.isRead ? <Badge variant="warning">Unread</Badge> : <Badge variant="outline">Read</Badge>}</Td>
@@ -1656,6 +1676,7 @@ export function AdminSettingsPage() {
   const [billing, setBilling] = useState({ billingDay: "5", penaltyAmount: "150", reminderDaysBefore: "3" });
   const [templates, setTemplates] = useState({ approval: "", rejection: "", overdue: "" });
   const [paymentMethods, setPaymentMethods] = useState("Cash, GCash");
+  const [gcash, setGcash] = useState(() => toGcashPayment(null));
   const [pickup, setPickup] = useState({ enabled: false, schedule: "", location: "", contact: "", instructions: "" });
   const [editDocId, setEditDocId] = useState<string | null>(null);
   const [docForm, setDocForm] = useState({ name: "", description: "", isRequired: true, hasExpiry: true, sortOrder: "0" });
@@ -1666,8 +1687,25 @@ export function AdminSettingsPage() {
     setBilling({ billingDay: String(data.billingSettings.billingDay), penaltyAmount: String(data.billingSettings.penaltyAmount), reminderDaysBefore: String(data.billingSettings.reminderDaysBefore) });
     setTemplates(data.notificationTemplates);
     setPaymentMethods(data.paymentMethods.join(", "));
+    setGcash(data.gcashPayment);
     setPickup(data.pickupInformation);
   }, [data]);
+
+  // ponytail: the QR is saved as a data URL inside system_settings, so the size is capped.
+  // Move it to a storage bucket if it ever needs to be larger.
+  const pickQrImage = (input: HTMLInputElement) => {
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 500 * 1024) {
+      toast.error("The QR code must be a PNG, JPG, or WebP image of 500 KB or smaller.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setGcash((current) => ({ ...current, qrImage: String(reader.result) }));
+    reader.onerror = () => toast.error("Could not read the image.");
+    reader.readAsDataURL(file);
+  };
 
   const openDocEdit = (id: string) => {
     const doc = data?.documentRequirements.find((d) => d.id === id);
@@ -1700,6 +1738,8 @@ export function AdminSettingsPage() {
     mutationFn: async () => Promise.all([
       saveSystemSetting(user!.id, "payment_methods", { methods: paymentMethods.split(",").map((item) => item.trim()).filter(Boolean) }),
       saveSystemSetting(user!.id, "pickup_information", pickup),
+      // Keep the image itself out of the activity log
+      saveSystemSetting(user!.id, "gcash_payment", gcash, { accountName: gcash.accountName, accountNumber: gcash.accountNumber, hasQrImage: Boolean(gcash.qrImage) }),
     ]),
     onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: queryKeys.settings }); toast.success("Payment and pickup settings saved."); },
     onError: (e) => toast.error(getErrorMessage(e)),
@@ -1789,6 +1829,20 @@ export function AdminSettingsPage() {
             <CardContent className="space-y-4">
               <p className="text-sm text-muted-foreground">Manage market blocks, stall categories, numbers, rates, statuses, and assignments directly in Settings. Updates are shared throughout billing, applications, reports, and the vendor portal.</p>
               <Field label="Payment methods (comma separated)"><Input onChange={(e) => setPaymentMethods(e.target.value)} value={paymentMethods} /></Field>
+              <FormGrid>
+                <Field label="GCash account name"><Input onChange={(e) => setGcash((current) => ({ ...current, accountName: e.target.value }))} value={gcash.accountName} /></Field>
+                <Field label="GCash number"><Input inputMode="numeric" onChange={(e) => setGcash((current) => ({ ...current, accountNumber: e.target.value }))} value={gcash.accountNumber} /></Field>
+              </FormGrid>
+              <Field label="GCash QR code (shown to vendors who pay with GCash)">
+                <Input accept="image/png,image/jpeg,image/webp" onChange={(e) => pickQrImage(e.target)} type="file" />
+                {gcash.qrImage ? (
+                  <div className="flex flex-wrap items-end gap-3">
+                    <img alt="Current GCash QR code" className="h-auto w-40 rounded-lg border border-border bg-white" src={gcash.qrImage} />
+                    <Button onClick={() => setGcash((current) => ({ ...current, qrImage: "" }))} size="sm" variant="outline">Remove QR code</Button>
+                  </div>
+                ) : <p className="text-sm text-muted-foreground">No QR code uploaded yet.</p>}
+                <p className="text-xs text-muted-foreground">PNG, JPG, or WebP, up to 500 KB. Press &quot;Save operational settings&quot; to apply, then scan it once to check the account name.</p>
+              </Field>
               <Field label="Pickup enabled">
                 <Select onChange={(e) => setPickup((current) => ({ ...current, enabled: e.target.value === "Yes" }))} value={pickup.enabled ? "Yes" : "No"}><option>Yes</option><option>No</option></Select>
               </Field>
@@ -1941,6 +1995,25 @@ function Tr({ children }: { children: ReactNode }) {
 
 function Td({ children, className }: { children: ReactNode; className?: string }) {
   return <td className={`px-6 py-4 text-foreground ${className ?? ""}`}>{children}</td>;
+}
+
+// Shows an uploaded file in place. Uploads are limited to PDF and images by the storage bucket.
+function DocumentPreview({ url, title }: { url?: string; title: string }) {
+  if (!url) return <p className="mt-3 text-sm text-muted-foreground">File is not available.</p>;
+  const isPdf = new URL(url).pathname.toLowerCase().endsWith(".pdf");
+  return (
+    <div className="mt-3 space-y-2">
+      {isPdf ? (
+        <iframe className="h-96 w-full rounded-lg border border-border bg-white" loading="lazy" src={url} title={title} />
+      ) : (
+        <img alt={title} className="max-h-96 w-full rounded-lg border border-border bg-white object-contain" loading="lazy" src={url} />
+      )}
+      {/* Also the fallback for phone browsers that cannot show a PDF inside a page */}
+      <a className="inline-flex items-center text-sm font-medium text-[#1e3a8a] hover:underline" href={url} rel="noopener noreferrer" target="_blank">
+        <ExternalLink className="mr-1.5 h-3.5 w-3.5" />Open full size
+      </a>
+    </div>
+  );
 }
 
 function ModalFooter({ children }: { children: ReactNode }) {

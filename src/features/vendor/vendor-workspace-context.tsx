@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { useAuth } from "@/features/auth/auth-context";
+import { toGcashPayment, type GcashPayment } from "@/lib/utils";
 import {
   deleteVendorApplication as deleteVendorApplicationRemote,
   deleteVendorDocument as deleteVendorDocumentRemote,
@@ -100,6 +101,7 @@ interface VendorWorkspaceState {
   notifications: VendorNotificationRecord[];
   stall: VendorStallInfo;
   paymentMethods: string[];
+  gcashPayment: GcashPayment;
 }
 
 interface VendorProfileInput {
@@ -174,6 +176,7 @@ function emptyState(): VendorWorkspaceState {
       supportRequests: [],
     },
     paymentMethods: ["Cash", "GCash"],
+    gcashPayment: toGcashPayment(null),
   };
 }
 

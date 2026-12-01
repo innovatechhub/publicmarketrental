@@ -1,3 +1,4 @@
+import { toGcashPayment, type GcashPayment } from "@/lib/utils";
 import type { ActivityItem, MetricCardData } from "@/types/domain";
 import { createIsolatedAuthClient, supabase } from "@/integrations/supabase/client";
 
@@ -159,6 +160,7 @@ export interface AdminSettingsSnapshot {
     overdue: string;
   };
   paymentMethods: string[];
+  gcashPayment: GcashPayment;
   pickupInformation: {
     enabled: boolean;
     schedule: string;
@@ -888,7 +890,7 @@ export async function createWalkInApplication(
     "Walk-in application received",
     "Your stall application has been submitted by market staff.",
     "submitted",
-    "/vendor/applications",
+    `/vendor/applications?application=${data.id}`,
   );
 
   await logActivity(actorId, "created", "application", data.id, {
@@ -941,7 +943,7 @@ export async function updateApplicationReview(
     "Application updated",
     `Your application status is now ${titleizeStatus(input.status)}.`,
     input.status,
-    "/vendor/applications",
+    `/vendor/applications?application=${input.applicationId}`,
   );
 
   await logActivity(actorId, input.status, "application", input.applicationId, {
@@ -1025,7 +1027,7 @@ export async function completeApplicationAssignment(
     "Application completed",
     `Your stall application has been completed and assigned to ${core.stallById.get(stall.id)?.label ?? `stall ${stall.stall_number}`}.`,
     "assigned",
-    "/vendor/applications",
+    `/vendor/applications?application=${input.applicationId}`,
   );
 
   await logActivity(actorId, "assigned", "application", input.applicationId, {
@@ -1134,7 +1136,7 @@ export async function updateDocumentVerification(
     "Document verification updated",
     `Your uploaded document is now ${titleizeStatus(input.status)}.`,
     input.status,
-    "/vendor/documents",
+    `/vendor/documents?application=${document.application_id}`,
   );
 
   await logActivity(actorId, input.status, "application_document", input.documentId, {
@@ -1729,6 +1731,7 @@ export async function fetchSettings(): Promise<AdminSettingsSnapshot> {
     paymentMethods: Array.isArray(paymentSettings.methods)
       ? paymentSettings.methods.map(String)
       : ["Cash", "GCash"],
+    gcashPayment: toGcashPayment(settingsMap.get("gcash_payment")),
     pickupInformation: {
       enabled: Boolean(pickupSettings.enabled ?? false),
       schedule: String(pickupSettings.schedule ?? ""),
@@ -1770,6 +1773,7 @@ export async function saveSystemSetting(
   actorId: string,
   key: string,
   value: Record<string, unknown>,
+  logMetadata: Record<string, unknown> = value,
 ) {
   const db = requireSupabase();
   const { error } = await db
@@ -1777,7 +1781,7 @@ export async function saveSystemSetting(
     .upsert({ key, value, updated_by: actorId, updated_at: new Date().toISOString() });
 
   if (error) throw error;
-  await logActivity(actorId, "updated", "system_setting", key, value);
+  await logActivity(actorId, "updated", "system_setting", key, logMetadata);
 }
 
 export async function fetchReports(filters: ReportFiltersInput): Promise<AdminReportsSnapshot> {

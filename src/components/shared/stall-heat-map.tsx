@@ -6,7 +6,7 @@ import { fetchVendorOptions, saveStall } from "@/integrations/supabase/admin-ser
 import { isSupabaseConfigured } from "@/integrations/supabase/client";
 import type { AdminStallRecord } from "@/integrations/supabase/admin-service";
 import { MAP_SHEETS } from "./stall-map-layouts";
-import type { BlockPlacement, StallPlacement } from "./stall-map-layouts";
+import type { MapSheet, PlanStall, PlanText, Point } from "./stall-map-layouts";
 
 interface StallHeatMapProps {
   stalls: AdminStallRecord[];
@@ -27,57 +27,89 @@ function normalizeStatus(status: string): StatusKey {
   return "unknown";
 }
 
-const STATUS_STYLES: Record<StatusKey, { bg: string; border: string; text: string; dot: string; label: string }> = {
-  available:         { bg: "linear-gradient(135deg,#dcfce7,#bbf7d0)", border: "#16a34a", text: "#14532d", dot: "#16a34a", label: "Available" },
-  occupied:          { bg: "linear-gradient(135deg,#fee2e2,#fecaca)", border: "#dc2626", text: "#7f1d1d", dot: "#dc2626", label: "Occupied" },
-  reserved:          { bg: "linear-gradient(135deg,#fef9c3,#fef08a)", border: "#ca8a04", text: "#713f12", dot: "#ca8a04", label: "Reserved" },
-  under_maintenance: { bg: "linear-gradient(135deg,#ffedd5,#fed7aa)", border: "#ea580c", text: "#431407", dot: "#ea580c", label: "Under Maintenance" },
-  inactive:          { bg: "linear-gradient(135deg,#f3f4f6,#e5e7eb)", border: "#9ca3af", text: "#374151", dot: "#9ca3af", label: "Inactive" },
-  unknown:           { bg: "linear-gradient(135deg,#dbeafe,#bfdbfe)", border: "#93c5fd", text: "#1e40af", dot: "#93c5fd", label: "No Record" },
+const STATUS_STYLES: Record<StatusKey, { fill: string; border: string; text: string; dot: string; label: string }> = {
+  available:         { fill: "#bbf7d0", border: "#16a34a", text: "#14532d", dot: "#16a34a", label: "Available" },
+  occupied:          { fill: "#fecaca", border: "#dc2626", text: "#7f1d1d", dot: "#dc2626", label: "Occupied" },
+  reserved:          { fill: "#fef08a", border: "#ca8a04", text: "#713f12", dot: "#ca8a04", label: "Reserved" },
+  under_maintenance: { fill: "#fed7aa", border: "#ea580c", text: "#431407", dot: "#ea580c", label: "Under Maintenance" },
+  inactive:          { fill: "#e5e7eb", border: "#9ca3af", text: "#374151", dot: "#9ca3af", label: "Inactive" },
+  unknown:           { fill: "#bfdbfe", border: "#93c5fd", text: "#1e40af", dot: "#93c5fd", label: "No Record" },
 };
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
-function BlueprintTile({ placement, stall, onEdit, onSelect }: {
-  placement: StallPlacement;
+const toPoints = (points: Point[]) => points.map((p) => p.join(",")).join(" ");
+
+function PlanStallShape({ shape, stall, onSelect }: {
+  shape: PlanStall;
   stall?: AdminStallRecord;
-  onEdit?: (id: string) => void;
-  onSelect: (stall: AdminStallRecord | null, stallNum: string) => void;
+  onSelect: (stall: AdminStallRecord, stallNum: string) => void;
 }) {
-  const sk = stall ? normalizeStatus(stall.status) : "unknown";
-  const ss = STATUS_STYLES[sk];
-  const sectionLabel = stall?.section && stall.section !== "Unassigned" ? stall.section : undefined;
+  const ss = STATUS_STYLES[stall ? normalizeStatus(stall.status) : "unknown"];
+  const label = stall ? `${stall.stall} — ${stall.status}` : `Stall ${shape.num} — no record`;
+  const number = (
+    <text dominantBaseline="central" fill={stall ? ss.text : "#6b7280"} fontSize={shape.size} fontWeight={700}
+      pointerEvents="none" textAnchor="middle" x={shape.x} y={shape.y}>
+      {shape.num}
+    </text>
+  );
+
+  // A stall with no record still belongs on the plan, but there is nothing to open
+  if (!stall) {
+    return <g><title>{label}</title><polygon fill="#fff" points={toPoints(shape.points)} />{number}</g>;
+  }
+
+  const open = () => onSelect(stall, shape.num);
   return (
-    <button
-      aria-label={stall ? `Stall ${stall.stall} — ${stall.status}` : `Stall ${placement.num}`}
-      className="absolute flex items-center justify-center select-none group transition-transform duration-100 hover:scale-[1.08] hover:z-10"
-      onClick={() => onSelect(stall ?? null, placement.num)}
-      style={{
-        left: placement.x, top: placement.y,
-        width: placement.w, height: placement.h,
-        background: ss.bg, border: `1.5px solid ${ss.border}`,
-        borderRadius: 4, cursor: "pointer",
-        boxShadow: "0 1px 3px rgba(0,0,0,0.09)", zIndex: 1,
-      }}
-      title={stall ? `${stall.stall} — ${stall.status}` : `Stall ${placement.num}`}
-      type="button"
-    >
-      <span className="flex min-w-0 flex-col items-center leading-none" style={{ color: ss.text }}>
-        <span style={{ fontSize: 12, fontWeight: 700 }}>{placement.num}</span>
-        {sectionLabel ? <span className="mt-1 max-w-full truncate px-0.5 text-[6px] font-bold uppercase">{sectionLabel}</span> : null}
-      </span>
-      <span className="absolute inset-0 rounded opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
-        style={{ background: "rgba(0,0,0,0.10)" }} />
-    </button>
+    <g aria-label={label} className="group cursor-pointer outline-none" onClick={open} role="button" tabIndex={0}
+      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } }}>
+      <title>{label}</title>
+      <polygon className="stroke-transparent group-hover:stroke-[#1e3a8a] group-focus-visible:stroke-[#1e3a8a]"
+        fill={ss.fill} points={toPoints(shape.points)} strokeWidth={5} vectorEffect="non-scaling-stroke" />
+      {number}
+    </g>
   );
 }
 
-function BlockTile({ p }: { p: BlockPlacement }) {
+const TEXT_STYLES: Record<PlanText["kind"], { fill: string; fontWeight: number; letterSpacing?: string }> = {
+  note: { fill: "#475569", fontWeight: 500 },
+  area: { fill: "#0f172a", fontWeight: 600 },
+  view: { fill: "#fff", fontWeight: 700, letterSpacing: "0.12em" },
+};
+
+function PlanDrawing({ sheet, stallMap, onSelect }: {
+  sheet: MapSheet;
+  stallMap: Map<string, AdminStallRecord>;
+  onSelect: (stall: AdminStallRecord, stallNum: string) => void;
+}) {
+  const [, , viewWidth, viewHeight] = sheet.viewBox;
   return (
-    <div className="absolute flex items-center justify-center border border-gray-300 bg-gray-100 rounded text-[10px] font-bold uppercase tracking-wide text-gray-500"
-      style={{ left: p.x, top: p.y, width: p.w, height: p.h }}>
-      {p.label}
-    </div>
+    <svg aria-label={`${sheet.label} stall map`} className="mx-auto block select-none bg-white" role="group"
+      height={Math.round(sheet.width * viewHeight / viewWidth)} viewBox={sheet.viewBox.join(" ")} width={sheet.width}>
+      {sheet.bands.map((points, i) => <polygon fill="#e2e8f0" key={i} points={toPoints(points)} />)}
+      {sheet.stalls.map((shape) => (
+        <PlanStallShape key={shape.num} onSelect={onSelect} shape={shape} stall={stallMap.get(shape.num)} />
+      ))}
+      <g fill="none" pointerEvents="none">
+        {sheet.lines.map((line, i) => (
+          <polyline key={i} points={toPoints(line.points)} stroke={line.thin ? "#64748b" : "#334155"}
+            strokeLinejoin="round" strokeWidth={line.thin ? 0.8 : 1.5} vectorEffect="non-scaling-stroke" />
+        ))}
+      </g>
+      <g pointerEvents="none">
+        {sheet.boxes.map((b, i) => (
+          <rect height={b.h} key={i} rx={b.kind === "view" ? 6 : 0} width={b.w} x={b.x} y={b.y}
+            fill={b.kind === "view" ? "#1e3a8a" : b.kind === "column" ? "#334155" : "none"}
+            stroke={b.kind === "post" ? "#334155" : "none"} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+        ))}
+        {sheet.texts.map((t, i) => (
+          <text {...TEXT_STYLES[t.kind]} dominantBaseline="central" fontSize={t.size} key={i} textAnchor="middle"
+            transform={t.rotate ? `rotate(${t.rotate} ${t.x} ${t.y})` : undefined} x={t.x} y={t.y}>
+            {t.text}
+          </text>
+        ))}
+      </g>
+    </svg>
   );
 }
 
@@ -88,7 +120,7 @@ function Legend() {
         .filter(([key]) => key === "available" || key === "occupied" || key === "under_maintenance")
         .map(([, s]) => (
         <div className="flex items-center gap-1.5" key={s.label}>
-          <span className="inline-block h-3 w-3 rounded-sm border" style={{ background: s.bg, borderColor: s.border }} />
+          <span className="inline-block h-3 w-3 rounded-sm border" style={{ background: s.fill, borderColor: s.border }} />
           <span className="text-[11px] font-medium" style={{ color: s.text }}>{s.label}</span>
         </div>
       ))}
@@ -328,23 +360,7 @@ export function StallHeatMap({ stalls, onEdit }: StallHeatMapProps) {
 
       {/* Scrollable map */}
       <div className="overflow-auto">
-        <div className="relative bg-white" style={{ width: sheet.width, height: sheet.height }}>
-          {sheet.blocks?.map((b, i) => <BlockTile key={i} p={b} />)}
-
-          {/* All stalls */}
-          {sheet.stalls.map((p, i) => {
-            const stall = stallMap.get(p.num);
-            return stall ? (
-              <BlueprintTile
-                key={`${p.num}-${i}`}
-                onEdit={onEdit}
-                onSelect={(s, num) => setModal({ stall: s, stallNum: num })}
-                placement={p}
-                stall={stall}
-              />
-            ) : null;
-          })}
-        </div>
+        <PlanDrawing onSelect={(stall, stallNum) => setModal({ stall, stallNum })} sheet={sheet} stallMap={stallMap} />
       </div>
 
       <Legend />

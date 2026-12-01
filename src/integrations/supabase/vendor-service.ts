@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { toGcashPayment, type GcashPayment } from "@/lib/utils";
 
 export type VendorApplicationStatusLabel =
   | "Draft"
@@ -92,6 +93,7 @@ export interface VendorWorkspaceSnapshot {
   notifications: VendorNotificationRecord[];
   stall: VendorStallInfo;
   paymentMethods: string[];
+  gcashPayment: GcashPayment;
 }
 
 function requireSupabase() {
@@ -276,7 +278,7 @@ export async function fetchVendorWorkspace(profileId: string): Promise<VendorWor
   const db = requireSupabase();
   const vendor = await getVendor(profileId);
 
-  const [applicationsResult, notificationsResult, supportResult, leasesResult, paymentSettingsResult] = await Promise.all([
+  const [applicationsResult, notificationsResult, supportResult, leasesResult, paymentSettingsResult, gcashResult] = await Promise.all([
     db
       .from("applications")
       .select("id, preferred_stall_id, business_type, preferred_section, preferred_stall_type, status, submitted_at, updated_at, rejection_reason, remarks")
@@ -298,6 +300,7 @@ export async function fetchVendorWorkspace(profileId: string): Promise<VendorWor
       .eq("vendor_id", vendor.id)
       .order("created_at", { ascending: false }),
     db.from("system_settings").select("value").eq("key", "payment_methods").maybeSingle(),
+    db.from("system_settings").select("value").eq("key", "gcash_payment").maybeSingle(),
   ]);
 
   if (applicationsResult.error) throw applicationsResult.error;
@@ -511,6 +514,7 @@ export async function fetchVendorWorkspace(profileId: string): Promise<VendorWor
     paymentMethods: Array.isArray((paymentSettingsResult.data?.value as { methods?: unknown[] } | null)?.methods)
       ? ((paymentSettingsResult.data?.value as { methods: unknown[] }).methods.map(String))
       : ["Cash", "GCash"],
+    gcashPayment: toGcashPayment(gcashResult.data?.value),
     stall: {
       stall: currentStall ? `${currentStall.sectionName} ${currentStall.stall_number}` : "No stall assigned",
       section: currentStall?.sectionName ?? "-",
@@ -611,7 +615,7 @@ export async function submitVendorApplication(
     "Application submitted",
     "Your stall request has been sent for review.",
     "submitted",
-    "/vendor/applications",
+    `/vendor/applications?application=${id}`,
   );
 
   return id;
@@ -735,7 +739,7 @@ export async function saveVendorDocument(
     "Document uploaded",
     `${input.document} is now pending verification.`,
     "pending",
-    "/vendor/documents",
+    `/vendor/documents?application=${applicationId}`,
   );
 
   return { id, fileUploadWarning };
