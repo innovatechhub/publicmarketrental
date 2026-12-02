@@ -74,7 +74,7 @@ function PlanStallShape({ shape, stall, onSelect }: {
 const TEXT_STYLES: Record<PlanText["kind"], { fill: string; fontWeight: number; letterSpacing?: string }> = {
   note: { fill: "#475569", fontWeight: 500 },
   area: { fill: "#0f172a", fontWeight: 600 },
-  view: { fill: "#fff", fontWeight: 700, letterSpacing: "0.12em" },
+  view: { fill: "#9ca3af", fontWeight: 700, letterSpacing: "0.12em" }, // light gray on a white banner
 };
 
 function PlanDrawing({ sheet, stallMap, onSelect }: {
@@ -99,7 +99,7 @@ function PlanDrawing({ sheet, stallMap, onSelect }: {
       <g pointerEvents="none">
         {sheet.boxes.map((b, i) => (
           <rect height={b.h} key={i} rx={b.kind === "view" ? 6 : 0} width={b.w} x={b.x} y={b.y}
-            fill={b.kind === "view" ? "#1e3a8a" : b.kind === "column" ? "#334155" : "none"}
+            fill={b.kind === "view" ? "#fff" : b.kind === "column" ? "#334155" : "none"}
             stroke={b.kind === "post" ? "#334155" : "none"} strokeWidth={1} vectorEffect="non-scaling-stroke" />
         ))}
         {sheet.texts.map((t, i) => (
